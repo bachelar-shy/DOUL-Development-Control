@@ -178,12 +178,13 @@ def page(d):
     return '''<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="15"><title>DOUL Development Control</title><style>body{font:15px system-ui,sans-serif;background:#f5f7fa;color:#162138;margin:0}main{max-width:1100px;margin:auto;padding:28px}h1{font-size:28px;margin:0 0 8px}h2{font-size:19px;margin-top:32px}table{border-collapse:collapse;width:100%;background:white;border-radius:10px;overflow:hidden}th,td{padding:12px;text-align:left;border-bottom:1px solid #e7ebf0;overflow-wrap:anywhere}th{color:#536277;background:#edf1f6}p{color:#526174}header{background:white;padding:20px;border-radius:12px}section{overflow:auto}</style><main><header><h1>DOUL Development Control</h1><p>Symphony-style scheduling · Herdr execution · GitHub CI</p><strong>''' + ('일시 정지' if d['paused'] else '자동 배정 활성') + ' · 총괄 '+e(d['lead'])+'''</strong></header><h2>작업자</h2><section><table><tr><th>작업자</th><th>세션</th><th>상태</th><th>5시간 %</th><th>주간 %</th><th>조회 시각</th></tr>'''+rows+'''</table></section><h2>작업 대기열</h2><section><table><tr><th>ID</th><th>업무</th><th>상태</th><th>작업자</th><th>시도</th><th>결과</th></tr>'''+tasks+'''</table></section><h2>최근 작업 이력</h2><section><table><tr><th>시간</th><th>종류</th><th>업무</th><th>내용</th></tr>'''+events+'''</table></section><p>읽기 전용 · 15초 자동 갱신 · 배포 권한은 기존 승인 경로에 유지</p></main></html>'''
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path not in ('/','/api/state','/health'): self.send_error(404); return
-        if self.path != '/health' and self.headers.get('Tailscale-User-Login') != CONFIG['owner_login']:
+        path = self.path.partition("?")[0]
+        if path not in ('/','/api/state','/health'): self.send_error(404); return
+        if path != '/health' and self.headers.get('Tailscale-User-Login') != CONFIG['owner_login']:
             self.send_error(403,'Owner tailnet identity required'); return
         d=snapshot()
-        out=('ok' if self.path=='/health' else json.dumps(d,ensure_ascii=False) if self.path=='/api/state' else page(d)).encode()
-        self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8' if self.path=='/' else 'application/json; charset=utf-8' if self.path=='/api/state' else 'text/plain'); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"); self.end_headers(); self.wfile.write(out)
+        out=('ok' if path=='/health' else json.dumps(d,ensure_ascii=False) if path=='/api/state' else page(d)).encode()
+        self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8' if path=='/' else 'application/json; charset=utf-8' if path=='/api/state' else 'text/plain'); self.send_header('Cache-Control','no-store'); self.send_header('X-Content-Type-Options','nosniff'); self.send_header('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"); self.end_headers(); self.wfile.write(out)
     def log_message(self,*a): pass
 def loop():
     while True:
