@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """DOUL Symphony-style supervisor using existing Herdr sessions. Local authority only."""
-import argparse, contextlib, fcntl, html, http.server, json, os, re, secrets, sqlite3, subprocess, sys, threading, time
+import argparse, contextlib, fcntl, html, http.server, json, math, os, re, secrets, sqlite3, subprocess, sys, threading, time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 DB=ROOT/'state.sqlite3'
@@ -132,6 +132,35 @@ def sync_worker_states(c):
         t=terminals.get(w['terminal'],{})
         st=status(t) if t.get('state')=='live' and t.get('name')==w['name'] and t.get('cwd')==w['cwd'] else 'unavailable'
         c.execute('UPDATE workers SET state=? WHERE role=?',(st,role))
+def resource_slots(cpus,load1,mem_bytes,free_pct,policy):
+    """Additional tasks permitted by measured host headroom, never a fixed worker count."""
+    target=float(policy.get('cpu_target',0.80))
+    cpu_cost=float(policy.get('cpu_per_task',1.0))
+    reserve=float(policy.get('memory_reserve_fraction',0.25))
+    mem_cost=float(policy.get('memory_gib_per_task',1.0))*1024**3
+    values=(cpus,load1,mem_bytes,free_pct,target,cpu_cost,reserve,mem_cost)
+    if not all(math.isfinite(float(v)) for v in values) or not (cpus>0 and load1>=0 and mem_bytes>0 and 0<=free_pct<=100 and 0<target<=1 and cpu_cost>0 and 0<=reserve<1 and mem_cost>0):
+        raise ValueError('invalid resource sample or policy')
+    return max(0,min(int(max(0,cpus*target-load1)/cpu_cost),int(max(0,mem_bytes*(free_pct/100-reserve))/mem_cost)))
+def resource_budget():
+    """Mac-only live admission signal; telemetry failure prevents new starts, not running jobs."""
+    try:
+        mem=int(call(['/usr/sbin/sysctl','-n','hw.memsize'],timeout=3).strip())
+        output=call(['/usr/bin/memory_pressure','-Q'],timeout=3)
+        match=re.search(r'System-wide memory free percentage:\s*(\d+(?:\.\d+)?)%',output)
+        if not match: raise ValueError('memory pressure sample unavailable')
+        cpus=os.cpu_count(); load1=os.getloadavg()[0]; free=float(match.group(1))
+        slots=resource_slots(cpus,load1,mem,free,CONFIG.get('resource_policy',{}))
+        return {'available_slots':slots,'cpu_count':cpus,'load1':round(load1,2),'memory_free_pct':free,'memory_gib':round(mem/1024**3,1),'reason':'measured headroom' if slots else 'resource reserve reached'}
+    except Exception:
+        return {'available_slots':0,'reason':'resource telemetry unavailable or invalid'}
+def workspace_overlaps(role,busy):
+    a=os.path.realpath(MEMBERS[role]['cwd'])
+    for other in busy:
+        if other not in MEMBERS: continue
+        b=os.path.realpath(MEMBERS[other]['cwd'])
+        if os.path.commonpath([a,b]) in (a,b): return True
+    return False
 def tick():
     with sql() as c:
         sync_worker_states(c)
@@ -142,10 +171,11 @@ def tick():
         pending=[t for t in pending if all(state.get(d)=='success' for d in json.loads(t['deps']))]
         if not pending: return
         busy={r['worker'] for r in c.execute("SELECT worker FROM tasks WHERE state IN ('running','dispatching')")}
-        if len(busy)>=CONFIG['concurrency']: return
+        budget=resource_budget(); remaining=budget['available_slots']
+        if remaining<=0: return
         eligible=refresh(c); lead=setting(c,'lead')
         for t in pending:
-            roles=[r for r in json.loads(t['roles']) if r in eligible and r not in busy]
+            roles=[r for r in json.loads(t['roles']) if r in eligible and r not in busy and not workspace_overlaps(r,busy)]
             roles.sort(key=lambda r:(r==lead),reverse=True)
             if not roles:
                 c.execute('UPDATE tasks SET next_at=? WHERE id=?',(time.time()+60,t['id']))
@@ -163,10 +193,11 @@ def tick():
                 else: setstate(c,t['id'],'running','Herdr accepted task')
             except Exception as e: setstate(c,t['id'],'blocked','Dispatch exception; reconcile manually: '+type(e).__name__)
             c.commit(); busy.add(role)
-            if len(busy)>=CONFIG['concurrency']: break
+            remaining-=1  # Reserve capacity even if a send was ambiguous.
+            if remaining<=0: break
 def snapshot():
     with sql() as c:
-        return {'paused':setting(c,'paused')=='1','lead':setting(c,'lead'),'workers':[dict(r) for r in c.execute('SELECT * FROM workers')],
+        return {'paused':setting(c,'paused')=='1','lead':setting(c,'lead'),'resource_budget':resource_budget(),'workers':[dict(r) for r in c.execute('SELECT * FROM workers')],
           'tasks':[dict(r) for r in c.execute('SELECT id,title,priority,attempt,state,worker,updated,result,ci_sha FROM tasks ORDER BY priority DESC,updated DESC')],
           'events':[dict(r) for r in c.execute('SELECT ts,kind,task,detail FROM events ORDER BY id DESC LIMIT 25')]}
 def page(d):

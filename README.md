@@ -8,3 +8,5 @@ Current features: persistent SQLite task queue, explicit local task approval, de
 Run manager.py serve through a host-specific service; use local CLI to add tasks, pause, resume, and inspect status. See manager.py --help.
 
 A host may schedule backup.py daily to create consistency-checked SQLite state snapshots (14 most recent retained). These backups remain private on the same host; use a separate protected backup target for disaster recovery. Never restore over the live database without stopping the supervisor and reviewing active claims.
+
+Resource admission: no fixed concurrency limit. The scheduler estimates additional task slots from Mac CPU load and memory-pressure free percentage, reserves 20% CPU and 25% memory by default, and budgets one CPU-load unit and 1 GiB per new task. It still checks quota, task dependencies, terminal identity and overlapping workspaces; low/unavailable telemetry pauses new starts, not active work. Values are conservative initial estimates, not measured per-agent memory. See resource_policy in config.example.json. Status JSON exposes resource_budget.
