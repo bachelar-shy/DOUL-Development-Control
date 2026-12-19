@@ -1,0 +1,29 @@
+name: Supervisor isolated checks
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: supervisor-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  basic:
+    if: github.repository == 'bachelar-shy/DOUL-Development-Control' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, ARM64, doul-supervisor-ci]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify isolated runner
+        run: |
+          test "$(id -u)" -ne 0
+          test ! -S /var/run/docker.sock
+          python3 --version
+      - name: Test supervisor and backup
+        run: |
+          cp config.example.json config.json
+          python3 -m unittest discover -v
+          python3 -m compileall -q manager.py backup.py
