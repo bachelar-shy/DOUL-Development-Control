@@ -1,0 +1,7 @@
+config.json
+state.sqlite3*
+*.log
+supervisor.lock
+__pycache__/
+*.bak
+.env*

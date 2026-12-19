@@ -1,0 +1,8 @@
+# DOUL Development Control
+Private source repository for DOUL's Symphony-style supervisor and Herdr integration.
+Reference: https://github.com/openai/symphony/blob/main/SPEC.md
+This is a tailored implementation, not the official Elixir reference binary.
+Python standard library; Herdr CLI and authenticated GitHub CLI on trusted host.
+Copy config.example.json to config.json and set approved private repo, owner identity and exact isolated terminals. Keep config.json, local database, credentials and logs out of git. Run python3 -m unittest -v test_manager.
+Current features: persistent SQLite task queue, explicit local task approval, dependency scheduling, quotas and lead succession, state monitoring, bounded retries, exact GitHub CI lookup, owner-only read-only dashboard. No arbitrary CI shell, Docker socket access or automatic production deployment.
+Run manager.py serve through a host-specific service; use local CLI to add tasks, pause, resume, and inspect status. See manager.py --help.

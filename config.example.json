@@ -1,0 +1,33 @@
+{
+  "repo": "OWNER/PRIVATE-REPO",
+  "workflow": "dice-ci.yml",
+  "interval": 15,
+  "port": 18941,
+  "concurrency": 2,
+  "min_5h": 10,
+  "min_week": 5,
+  "neon_lead_week": 10,
+  "workers": {
+    "codex1": {
+      "terminal": "REPLACE_codex1",
+      "name": "REPLACE_codex1",
+      "cwd": "/absolute/isolated/worktree/codex1",
+      "profile": "/absolute/profile/codex1",
+      "app": "codex"
+    },
+    "codex2": {
+      "terminal": "REPLACE_codex2",
+      "name": "REPLACE_codex2",
+      "cwd": "/absolute/isolated/worktree/codex2",
+      "profile": "/absolute/profile/codex2",
+      "app": "codex"
+    },
+    "neon": {
+      "terminal": "REPLACE_neon",
+      "name": "REPLACE_neon",
+      "cwd": "/absolute/isolated/worktree/neon",
+      "app": "antigravity"
+    }
+  },
+  "owner_login": "owner@example.com"
+}
