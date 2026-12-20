@@ -1,0 +1,53 @@
+name: Project operations
+run-name: ops ${{ inputs.project }} ${{ inputs.operation }} ${{ inputs.generation }} ${{ inputs.build }}
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        required: true
+        type: string
+        default: symphony-supervisor
+      operation:
+        required: true
+        type: choice
+        options: [status, backup, recover]
+      generation:
+        type: string
+        default: '-'
+      build:
+        type: string
+        default: '-'
+permissions: {}
+concurrency:
+  group: project-operations
+  cancel-in-progress: false
+jobs:
+  request:
+    if: github.actor == 'bachelar-shy' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, ARM64, doul-supervisor-ci]
+    timeout-minutes: 14
+    env:
+      P: ${{ inputs.project }}
+      A: ${{ inputs.operation }}
+      G: ${{ inputs.generation }}
+      B: ${{ inputs.build }}
+    steps:
+      - name: Submit bounded request
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$P" =~ ^[a-z0-9.-]+$ && "$A" =~ ^[a-z]+$ && "$G" =~ ^(-|[0-9]+)$ && "$B" =~ ^(-|[a-f0-9]{64})$ ]]
+          nonce=$(od -An -N12 -tx1 /dev/urandom | tr -d ' ')
+          out=/tmp/doul.result.$nonce
+          req=$(mktemp)
+          trap 'rm -f "$req" "$out"' EXIT
+          printf '%s %s %s %s %s %s\n' "$nonce" "$P" "$A" "$G" "$B" "$GITHUB_RUN_ID" > "$req"
+          ln -T "$req" /tmp/doul.request
+          for i in {1..375}; do
+            if [[ -s "$out" ]]; then
+              /opt/actions-runner/externals/node24/bin/node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(r); if(!(r.registered===true||["ok","ready","backed-up","restarted","rolled-back","deployed","recovered"].includes(r.status)))process.exit(1)' "$out"
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
